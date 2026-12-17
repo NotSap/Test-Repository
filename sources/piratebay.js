@@ -7,10 +7,6 @@ const INFO_HASH = /^[a-f\d]{40}$/i
 const MOVIE_CATEGORIES = ['201', '202', '207', '209', '211']
 const TV_CATEGORIES = ['205', '208', '212']
 
-// Intentionally empty. The source makes no network request until an exact,
-// permitted info hash is explicitly added here.
-const ALLOWED_INFO_HASHES = new Set([])
-
 function cleanText(value) {
   return String(value || '').replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim()
 }
@@ -30,8 +26,12 @@ function makeSearchTerm(query = {}, kind) {
     return `${title}${Number.isSafeInteger(year) && year > 1800 ? ` ${year}` : ''}`
   }
   const season = Number(query?.season)
+  if (!Number.isSafeInteger(season) || season < 0) return ''
+  if (kind === 'batch') {
+    return `${title} S${String(season).padStart(2, '0')}`
+  }
   const episode = Number(query?.episode)
-  if (!Number.isSafeInteger(season) || season < 0 || !Number.isSafeInteger(episode) || episode < 1) return ''
+  if (!Number.isSafeInteger(episode) || episode < 1) return ''
   return `${title} S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`
 }
 
@@ -54,14 +54,12 @@ function toResult(item) {
   }
 }
 
-export default new class PirateBayAllowlistSource extends AbstractSource {
+export default new class PirateBaySource extends AbstractSource {
   async #search(query, categories) {
-    // Fail closed: an empty allowlist means no outbound requests and no results.
-    if (ALLOWED_INFO_HASHES.size === 0) return []
-
     const term = makeSearchTerm(query, query?.kind)
     if (!term) return []
 
+    const excluded = (query?.exclusions || []).map(value => String(value).toLowerCase()).filter(Boolean)
     const params = new URLSearchParams({ q: term, cat: categories.join(',') })
     const response = await fetch(`${API_URL}?${params}`, {
       headers: { Accept: 'application/json' },
@@ -72,12 +70,12 @@ export default new class PirateBayAllowlistSource extends AbstractSource {
     const data = await response.json()
     if (!Array.isArray(data)) throw new Error('The Pirate Bay API returned an invalid response')
 
-    const allowed = new Set([...ALLOWED_INFO_HASHES].map(hash => String(hash).toLowerCase()))
     const seen = new Set()
     const results = []
     for (const item of data) {
       const result = toResult(item)
-      if (!result || !allowed.has(result.hash) || seen.has(result.hash)) continue
+      if (!result || seen.has(result.hash)) continue
+      if (excluded.some(termValue => result.title.toLowerCase().includes(termValue))) continue
       seen.add(result.hash)
       results.push(result)
       if (results.length >= MAX_RESULTS) break
@@ -90,8 +88,9 @@ export default new class PirateBayAllowlistSource extends AbstractSource {
     return this.#search({ ...query, kind: 'tv' }, TV_CATEGORIES)
   }
 
-  async batch() {
-    return []
+  async batch(query = {}) {
+    if (query?.media?.format === 'MOVIE' || query?.media?.traktType === 'movie') return []
+    return this.#search({ ...query, kind: 'batch' }, TV_CATEGORIES)
   }
 
   async movie(query = {}) {
@@ -99,7 +98,18 @@ export default new class PirateBayAllowlistSource extends AbstractSource {
   }
 
   async validate() {
-    // Validation is local so an empty allowlist stays network-silent.
-    return true
+    try {
+      const params = new URLSearchParams({ q: 'test', cat: TV_CATEGORIES.join(',') })
+      const response = await fetch(`${API_URL}?${params}`, {
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+      })
+      if (!response.ok) return false
+      const data = await response.json()
+      return Array.isArray(data)
+    } catch {
+      return false
+    }
   }
 }()
