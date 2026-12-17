@@ -9,6 +9,7 @@
     "speed": "moderate",
     "accuracy": "medium",
     "unregulated": true,
+    "icon": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRK99hrcL7f6GAJVUkEOubWTAQWgHPcnuxugf7RbepOX0OXCD2Qcyo-q9OX&s=10",
     "description": "Movie and TV torrent search via Torrentio. Requires an IMDb ID; availability depends on Torrentio and its third-party providers."
   },
   {
@@ -21,6 +22,7 @@
     "speed": "moderate",
     "accuracy": "medium",
     "unregulated": true,
+    "icon": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f4/The_Pirate_Bay_logo_%28brown%29.svg/1280px-The_Pirate_Bay_logo_%28brown%29.svg.png?utm_source=en.wikipedia.org&utm_campaign=index&utm_content=thumbnail",
     "description": "Movie and TV torrent search via piratebay."
   }
 ]
