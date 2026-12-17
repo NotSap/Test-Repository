@@ -4,8 +4,8 @@ const API_URL = 'https://apibay.org/q.php'
 const REQUEST_TIMEOUT_MS = 20_000
 const MAX_RESULTS = 60
 const INFO_HASH = /^(?!0{40}$)[a-f\d]{40}$/i
-const MOVIE_CATEGORIES = ['201', '202', '207', '209', '211']
-const TV_CATEGORIES = ['205', '208', '212']
+const MOVIE_CATEGORIES = new Set(['201', '202', '207', '209', '211'])
+const TV_CATEGORIES = new Set(['205', '208', '212'])
 
 function cleanText(value) {
   return String(value || '').replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim()
@@ -58,10 +58,14 @@ function makeSearchTerms(query = {}, kind) {
   return terms
 }
 
-function toResult(item) {
+function toResult(item, allowedCategories) {
   const hash = String(item?.info_hash || '').trim().toLowerCase()
   const title = cleanText(item?.name)
   if (!INFO_HASH.test(hash) || !title || title.toLowerCase().includes('no results')) return null
+  if (allowedCategories?.size) {
+    const category = String(item?.category || '').trim()
+    if (category && !allowedCategories.has(category)) return null
+  }
   const link = `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(title)}`
   const added = Number(item?.added)
   return {
@@ -78,9 +82,8 @@ function toResult(item) {
 }
 
 export default new class PirateBaySource extends AbstractSource {
-  async #fetchTerm(term, categories) {
+  async #fetchTerm(term) {
     const params = new URLSearchParams({ q: term })
-    if (categories?.length) params.set('cat', categories.join(','))
     const response = await fetch(`${API_URL}?${params}`, {
       headers: { Accept: 'application/json' },
       cache: 'no-store',
@@ -91,7 +94,7 @@ export default new class PirateBaySource extends AbstractSource {
     return Array.isArray(data) ? data : []
   }
 
-  async #search(query, categories) {
+  async #search(query, allowedCategories) {
     const terms = makeSearchTerms(query, query?.kind)
     if (!terms.length) return []
 
@@ -100,9 +103,9 @@ export default new class PirateBaySource extends AbstractSource {
     const results = []
 
     for (const term of terms) {
-      const data = await this.#fetchTerm(term, categories)
+      const data = await this.#fetchTerm(term)
       for (const item of data) {
-        const result = toResult(item)
+        const result = toResult(item, allowedCategories)
         if (!result || seen.has(result.hash)) continue
         if (excluded.some(termValue => result.title.toLowerCase().includes(termValue))) continue
         seen.add(result.hash)
@@ -130,7 +133,7 @@ export default new class PirateBaySource extends AbstractSource {
 
   async validate() {
     try {
-      const data = await this.#fetchTerm('test', TV_CATEGORIES)
+      const data = await this.#fetchTerm('test')
       return Array.isArray(data)
     } catch {
       return false
