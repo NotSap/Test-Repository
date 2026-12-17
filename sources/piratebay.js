@@ -4,7 +4,6 @@ const API_URL = 'https://apibay.org/q.php'
 const REQUEST_TIMEOUT_MS = 20_000
 const MAX_RESULTS = 60
 const INFO_HASH = /^(?!0{40}$)[a-f\d]{40}$/i
-const EMPTY_RESULT_NAMES = new Set(['no results returned', 'no results found'])
 const MOVIE_CATEGORIES = ['201', '202', '207', '209', '211']
 const TV_CATEGORIES = ['205', '208', '212']
 
@@ -22,13 +21,19 @@ function getTitle(query = {}) {
   return cleanText(title?.english || title?.userPreferred || title?.romaji || title?.native || query?.title)
 }
 
-function makeSearchTerm(query = {}, kind) {
+function makeSearchTerms(query = {}, kind) {
   const title = getTitle(query)
-  if (!title) return ''
+  if (!title) return []
   const media = query?.media || {}
+  const terms = []
+
   if (kind === 'movie') {
     const year = Number(media?.seasonYear || media?.year || media?.startDate?.year)
-    return `${title}${Number.isSafeInteger(year) && year > 1800 ? ` ${year}` : ''}`
+    if (Number.isSafeInteger(year) && year > 1800) {
+      terms.push(`${title} ${year}`)
+    }
+    terms.push(title)
+    return terms
   }
 
   const rawSeason = query?.season
@@ -37,25 +42,26 @@ function makeSearchTerm(query = {}, kind) {
   const validSeason = hasSeason && Number.isSafeInteger(season) && season >= 0
 
   if (kind === 'batch') {
-    if (validSeason) return `${title} S${String(season).padStart(2, '0')}`
-    return title
+    if (validSeason) terms.push(`${title} S${String(season).padStart(2, '0')}`)
+    terms.push(title)
+    return terms
   }
 
   const episode = Number(query?.episode)
   const validEpisode = Number.isSafeInteger(episode) && episode >= 1
   if (validSeason && validEpisode) {
-    return `${title} S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`
+    terms.push(`${title} S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`)
+  } else if (validEpisode) {
+    terms.push(`${title} ${String(episode).padStart(2, '0')}`)
   }
-  if (validEpisode) {
-    return `${title} ${String(episode).padStart(2, '0')}`
-  }
-  return title
+  terms.push(title)
+  return terms
 }
 
 function toResult(item) {
   const hash = String(item?.info_hash || '').trim().toLowerCase()
   const title = cleanText(item?.name)
-  if (!INFO_HASH.test(hash) || !title || EMPTY_RESULT_NAMES.has(title.toLowerCase())) return null
+  if (!INFO_HASH.test(hash) || !title || title.toLowerCase().includes('no results')) return null
   const link = `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(title)}`
   const added = Number(item?.added)
   return {
@@ -72,12 +78,9 @@ function toResult(item) {
 }
 
 export default new class PirateBaySource extends AbstractSource {
-  async #search(query, categories) {
-    const term = makeSearchTerm(query, query?.kind)
-    if (!term) return []
-
-    const excluded = (query?.exclusions || []).map(value => String(value).toLowerCase()).filter(Boolean)
-    const params = new URLSearchParams({ q: term, cat: categories.join(',') })
+  async #fetchTerm(term, categories) {
+    const params = new URLSearchParams({ q: term })
+    if (categories?.length) params.set('cat', categories.join(','))
     const response = await fetch(`${API_URL}?${params}`, {
       headers: { Accept: 'application/json' },
       cache: 'no-store',
@@ -85,17 +88,28 @@ export default new class PirateBaySource extends AbstractSource {
     })
     if (!response.ok) throw new Error(`The Pirate Bay API returned HTTP ${response.status}`)
     const data = await response.json()
-    if (!Array.isArray(data)) throw new Error('The Pirate Bay API returned an invalid response')
+    return Array.isArray(data) ? data : []
+  }
 
+  async #search(query, categories) {
+    const terms = makeSearchTerms(query, query?.kind)
+    if (!terms.length) return []
+
+    const excluded = (query?.exclusions || []).map(value => String(value).toLowerCase()).filter(Boolean)
     const seen = new Set()
     const results = []
-    for (const item of data) {
-      const result = toResult(item)
-      if (!result || seen.has(result.hash)) continue
-      if (excluded.some(termValue => result.title.toLowerCase().includes(termValue))) continue
-      seen.add(result.hash)
-      results.push(result)
-      if (results.length >= MAX_RESULTS) break
+
+    for (const term of terms) {
+      const data = await this.#fetchTerm(term, categories)
+      for (const item of data) {
+        const result = toResult(item)
+        if (!result || seen.has(result.hash)) continue
+        if (excluded.some(termValue => result.title.toLowerCase().includes(termValue))) continue
+        seen.add(result.hash)
+        results.push(result)
+        if (results.length >= MAX_RESULTS) return results
+      }
+      if (results.length > 0) return results
     }
     return results
   }
@@ -116,14 +130,7 @@ export default new class PirateBaySource extends AbstractSource {
 
   async validate() {
     try {
-      const params = new URLSearchParams({ q: 'test', cat: TV_CATEGORIES.join(',') })
-      const response = await fetch(`${API_URL}?${params}`, {
-        headers: { Accept: 'application/json' },
-        cache: 'no-store',
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-      })
-      if (!response.ok) return false
-      const data = await response.json()
+      const data = await this.#fetchTerm('test', TV_CATEGORIES)
       return Array.isArray(data)
     } catch {
       return false
