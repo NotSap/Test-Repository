@@ -3,7 +3,8 @@ import AbstractSource from './abstract.js'
 const API_URL = 'https://apibay.org/q.php'
 const REQUEST_TIMEOUT_MS = 20_000
 const MAX_RESULTS = 60
-const INFO_HASH = /^[a-f\d]{40}$/i
+const INFO_HASH = /^(?!0{40}$)[a-f\d]{40}$/i
+const EMPTY_RESULT_NAMES = new Set(['no results returned', 'no results found'])
 const MOVIE_CATEGORIES = ['201', '202', '207', '209', '211']
 const TV_CATEGORIES = ['205', '208', '212']
 
@@ -54,7 +55,7 @@ function makeSearchTerm(query = {}, kind) {
 function toResult(item) {
   const hash = String(item?.info_hash || '').trim().toLowerCase()
   const title = cleanText(item?.name)
-  if (!INFO_HASH.test(hash) || !title) return null
+  if (!INFO_HASH.test(hash) || !title || EMPTY_RESULT_NAMES.has(title.toLowerCase())) return null
   const link = `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(title)}`
   const added = Number(item?.added)
   return {
