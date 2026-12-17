@@ -12,6 +12,10 @@ function cleanText(value) {
 }
 
 function getTitle(query = {}) {
+  if (Array.isArray(query?.titles)) {
+    const firstTitle = query.titles.map(cleanText).find(Boolean)
+    if (firstTitle) return firstTitle
+  }
   const title = query?.media?.title
   if (typeof title === 'string') return cleanText(title)
   return cleanText(title?.english || title?.userPreferred || title?.romaji || title?.native || query?.title)
@@ -25,14 +29,26 @@ function makeSearchTerm(query = {}, kind) {
     const year = Number(media?.seasonYear || media?.year || media?.startDate?.year)
     return `${title}${Number.isSafeInteger(year) && year > 1800 ? ` ${year}` : ''}`
   }
-  const season = Number(query?.season)
-  if (!Number.isSafeInteger(season) || season < 0) return ''
+
+  const rawSeason = query?.season
+  const hasSeason = rawSeason !== undefined && rawSeason !== null && rawSeason !== ''
+  const season = hasSeason ? Number(rawSeason) : NaN
+  const validSeason = hasSeason && Number.isSafeInteger(season) && season >= 0
+
   if (kind === 'batch') {
-    return `${title} S${String(season).padStart(2, '0')}`
+    if (validSeason) return `${title} S${String(season).padStart(2, '0')}`
+    return title
   }
+
   const episode = Number(query?.episode)
-  if (!Number.isSafeInteger(episode) || episode < 1) return ''
-  return `${title} S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`
+  const validEpisode = Number.isSafeInteger(episode) && episode >= 1
+  if (validSeason && validEpisode) {
+    return `${title} S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`
+  }
+  if (validEpisode) {
+    return `${title} ${String(episode).padStart(2, '0')}`
+  }
+  return title
 }
 
 function toResult(item) {
