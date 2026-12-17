@@ -12,8 +12,8 @@
     "description": "Movie and TV torrent search via Torrentio. Requires an IMDb ID; availability depends on Torrentio and its third-party providers."
   },
   {
-    "id": "piratebay-allowlist",
-    "name": "The Pirate Bay (Allowlist Only)",
+    "id": "piratebay",
+    "name": "The Pirate Bay",
     "version": "1.0.0",
     "main": "sources/piratebay",
     "update": "gh:NotSap/Test-Repository",
@@ -21,6 +21,6 @@
     "speed": "moderate",
     "accuracy": "medium",
     "unregulated": true,
-    "description": "TPB results are restricted to explicitly allowlisted info hashes. The allowlist is intentionally empty; no network requests are made until permitted hashes are added."
+    "description": "Movie and TV torrent search via piratebay."
   }
 ]
